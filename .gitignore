@@ -1,0 +1,4 @@
+node_modules/
+.wrangler/
+__pycache__/
+data/pool_raw.txt

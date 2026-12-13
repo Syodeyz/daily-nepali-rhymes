@@ -1,0 +1,13 @@
+name = "nepali-rhyme-bot"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+# 12:05 Berlin = 11:05 UTC in winter, 10:05 UTC in summer. The code skips the wrong one.
+[triggers]
+crons = ["5 10 * * *", "5 11 * * *"]
+
+[[kv_namespaces]]
+binding = "STATE"
+id = "f3862b836bbf441183f729628b4cc494"
+
+# Secrets (set with `wrangler secret put`): TELEGRAM_TOKEN, WEBHOOK_SECRET
