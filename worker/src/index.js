@@ -41,7 +41,7 @@ const short = (s, n = 55) => (s && s.length > n ? s.slice(0, n - 1) + '…' : s 
 async function sendChoices(env, state, intro) {
   const five = pickFive(state);
   state.offered = five;
-  const lines = five.map((w, i) => `${i + 1}. <b>${esc(w)}</b> (${esc(bank[w].roman)}): ${esc(bank[w].english)}`);
+  const lines = five.map((w, i) => `${i + 1}. <b>${esc(w)}</b>  ${esc(bank[w].syl)} · ${esc(bank[w].pattern)} · ${esc(bank[w].english)}`);
   const keyboard = five.map(w => [{ text: `${w} · ${bank[w].english}`, callback_data: `pick:${WORDS.indexOf(w)}` }]);
   keyboard.push([{ text: '🔄 Show 5 different words', callback_data: 'more' }]);
   await tg(env, 'sendMessage', {
@@ -52,18 +52,26 @@ async function sendChoices(env, state, intro) {
   });
 }
 
+const LG = { '।': 'लघु', 'ऽ': 'गुरु' };
+const chh = (syl, pat) => `${syl}  ${pat}`;
+
 function card(w) {
   const c = bank[w];
-  const groups = { exact: '🎯 <b>Exact rhymes</b>', slant: '〰️ <b>Slant rhymes</b>', assonance: '🎵 <b>Vowel rhymes (assonance)</b>' };
-  let out = `🎤 <b>${esc(w)}</b>  ·  ${esc(c.roman)}  ·  stress: <b>${esc(c.stress)}</b>\n` +
-            `<i>${esc(c.english)}</i>\n${esc(short(c.meaning, 120))}\n`;
+  const groups = {
+    perfect: '🎯 <b>First + last syllable rhyme</b> (same syllable count)',
+    strong: '〰️ <b>Near rhymes</b> (last syllable rhymes, first is close)',
+  };
+  let out = `🎤 <b>${esc(w)}</b>  ·  ${esc(c.roman)}  ·  <i>${esc(c.english)}</i>\n` +
+            `छन्द: <b>${esc(c.syl)}</b> · ${c.count} अक्षर · ${esc(c.pattern)} (${[...c.pattern].map(x => LG[x]).join('-')})\n` +
+            `${esc(short(c.meaning, 110))}\n`;
   for (const kind of Object.keys(groups)) {
     const rs = c.rhymes.filter(r => r.type === kind);
     if (!rs.length) continue;
-    out += `\n${groups[kind]}\n` + rs.map(r => `• <b>${esc(r.word)}</b> (${esc(r.stress)}): ${esc(short(r.meaning))}`).join('\n') + '\n';
+    out += `\n${groups[kind]}\n` + rs.map(r => `• <b>${esc(r.word)}</b>  ${esc(chh(r.syl, r.pattern))}: ${esc(short(r.meaning, 45))}`).join('\n') + '\n';
   }
   const en = c.rhymes.filter(r => r.type === 'english').map(r => r.word);
   if (en.length) out += `\n🇬🇧 <b>Nepali–English</b>\n${esc(en.join(', '))}\n`;
+  out += `\n<i>। = लघु (short), ऽ = गुरु (long)</i>`;
   return out.slice(0, 4000);
 }
 

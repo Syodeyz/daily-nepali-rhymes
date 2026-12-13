@@ -1,7 +1,8 @@
 """Build rhyme cards for Nepali words from the Nepali Brihat Sabdakosh dump."""
 import gzip, json, math, re, sys
 from phonetics import phonemes, roman, stress
-from rhymes import score
+from rhymes2 import score, Word
+from chhanda import split, pattern
 from english import load_cmu, english_rhymes
 
 def clean(s):
@@ -18,6 +19,7 @@ class Dict:
             self.entries.setdefault(w, []).extend(e['definitions'])
         self.freq = json.load(open(freq))
         self.ph = {w: phonemes(w) for w in self.entries}
+        self.wd = {w: Word(w) for w in self.entries}
         self.en = load_cmu(cmu, enfreq)
 
     def meaning(self, w, n=2):
@@ -31,38 +33,31 @@ class Dict:
     def is_sanskrit(self, w):
         return any('सं.' in df.get('etymology', '') for df in self.entries.get(w, []))
 
-    def card(self, w, n_ne=16, n_en=4):
-        q = self.ph[w]
+    def syl(self, w):
+        return '-'.join(split(w))
+
+    def card(self, w, n_ne=16, n_en=4, max_freq=100):
+        q = self.wd[w]
         found = []
-        for o, p in self.ph.items():
-            if w in o or o in w: continue           # skip compounds of the word itself
-            kind, pts = score(q, p)
+        for o, c in self.wd.items():
+            if o == w or w in o or o in w: continue
+            kind, pts = score(q, c)
             if not kind: continue
             fr = self.freq.get(o, 0)
-            if fr < 2 or fr > 3000: continue   # skip rare words and grammar words like वा, र
+            if fr < 2 or fr > max_freq: continue        # skip rare words and very common ones
             m = self.meaning(o, 1)
             if not m or m.startswith('हे.') or re.search(r'नेपालको|जिल्ला|गाउँ.*नाम|को नाम$|नदी|हिमाल.*पर्ने', m): continue
-            bonus = 12 * math.log10(1 + fr) - (6 if self.is_sanskrit(o) else 0) - 2 * max(0, len(p) - 8)
+            bonus = 14 * math.log10(1 + fr) - (5 if self.is_sanskrit(o) else 0)
             found.append((pts + bonus, kind, o))
         found.sort(reverse=True)
-        picked, per_kind = [], {}
-        caps = {'exact': 10, 'slant': 6, 'assonance': 4}
-        pass2 = []
+        picked = []
         for s, kind, o in found:
-            if per_kind.get(kind, 0) >= caps[kind]:
-                pass2.append((s, kind, o)); continue
-            # avoid near-duplicates sharing the same stem
-            if any(o[:3] == x['word'][:3] and len(o) > 3 for x in picked): continue
-            per_kind[kind] = per_kind.get(kind, 0) + 1
-            picked.append({'word': o, 'type': kind, 'roman': roman(o), 'stress': stress(o), 'meaning': self.meaning(o)})
+            if any(o[:2] == x['word'][:2] and o[-2:] == x['word'][-2:] for x in picked): continue  # near-duplicates
+            picked.append({'word': o, 'type': kind, 'syl': self.syl(o), 'pattern': pattern(o), 'meaning': self.meaning(o)})
             if len(picked) >= n_ne: break
-        for s, kind, o in pass2:                      # top up if a type ran short
-            if len(picked) >= n_ne: break
-            if any(o[:3] == x['word'][:3] and len(o) > 3 for x in picked): continue
-            picked.append({'word': o, 'type': kind, 'roman': roman(o), 'stress': stress(o), 'meaning': self.meaning(o)})
-        en = [{'word': e, 'type': 'english'} for e in english_rhymes(q, self.en, n_en)]
-        return {'word': w, 'roman': roman(w), 'stress': stress(w), 'meaning': self.meaning(w),
-                'rhymes': picked + en}
+        en = [{'word': e, 'type': 'english'} for e in english_rhymes(self.ph[w], self.en, n_en)]
+        return {'word': w, 'roman': roman(w), 'syl': self.syl(w), 'count': len(q.syl), 'pattern': q.pat,
+                'meaning': self.meaning(w), 'rhymes': picked + en}
 
 if __name__ == '__main__':
     D = Dict(*sys.argv[1:5])

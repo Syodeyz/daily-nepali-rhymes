@@ -19,7 +19,8 @@ Everything is pre-computed, so no AI or paid API runs at bot time.
   [this JSON dump](https://github.com/bikashpadhikari/nepali-brihat-sabdakosh-json)), work out pronunciation,
   and find rhymes. English rhymes use the CMU Pronouncing Dictionary.
   - `phonetics.py`: Devanagari → pronunciation, syllables, stress
-  - `rhymes.py`: exact / slant / assonance scoring
+  - `chhanda.py`: splits words into chhanda syllables (अ-बो-ला) with laghu/guru (।ऽ)
+  - `rhymes2.py`: rhyme scoring, where the first and last syllables must rhyme
   - `english.py`: Nepali–English sound matching
   - `make_bank.py`: builds `data/bank.json`, one rhyme card per pool word
 - `data/freq.json`: how often each word appears in the dictionary's own definitions. It's used to prefer words people actually use.
