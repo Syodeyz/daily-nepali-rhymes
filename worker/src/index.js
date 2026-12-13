@@ -7,8 +7,11 @@ const WORDS = Object.keys(bank);
 const TZ = 'Europe/Berlin';
 const SEND_HOUR = 12;
 
+// Tolerate a token pasted with spaces, quotes or a leading "bot".
+const token = env => String(env.TELEGRAM_TOKEN || '').trim().replace(/^["']|["']$/g, '').replace(/^bot/i, '');
+
 async function tg(env, method, body) {
-  const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_TOKEN}/${method}`, {
+  const r = await fetch(`https://api.telegram.org/bot${token(env)}/${method}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
@@ -115,8 +118,10 @@ export default {
     }
     // One-time setup: open /setup?key=WEBHOOK_SECRET in a browser to connect Telegram to this Worker.
     if (url.pathname === '/setup' && url.searchParams.get('key') === env.WEBHOOK_SECRET) {
+      const me = await tg(env, 'getMe', {});
+      if (!me.ok) return Response.json({ ok: false, problem: 'Telegram rejected TELEGRAM_TOKEN. Copy the full token from @BotFather (looks like 123456789:ABC...) into the GitHub secret and run Deploy bot again.', token_shape: token(env).replace(/[A-Za-z0-9_-]/g, 'x') });
       const r = await tg(env, 'setWebhook', { url: `${url.origin}/telegram`, secret_token: env.WEBHOOK_SECRET, allowed_updates: ['message', 'callback_query'] });
-      return Response.json(r);
+      return Response.json({ bot: '@' + me.result.username, ...r });
     }
     return new Response(`Nepali rhyme bot: ${WORDS.length} words in the bank.`);
   },
