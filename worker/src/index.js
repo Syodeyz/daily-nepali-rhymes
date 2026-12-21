@@ -55,27 +55,90 @@ async function sendChoices(env, state, intro) {
 const LG = { '।': 'लघु', 'ऽ': 'गुरु' };
 const chh = (syl, pat) => `${syl}  ${pat}`;
 
+// Returns one or more messages (Telegram allows 4096 characters each), with full meanings.
 function card(w) {
   const c = bank[w];
   const groups = {
     perfect: '🎯 <b>First + last syllable rhyme</b> (same syllable count)',
     strong: '〰️ <b>Near rhymes</b> (last syllable rhymes, first is close)',
   };
-  let out = `🎤 <b>${esc(w)}</b>  ·  ${esc(c.roman)}  ·  <i>${esc(c.english)}</i>\n` +
-            `छन्द: <b>${esc(c.syl)}</b> · ${c.count} अक्षर · ${esc(c.pattern)} (${[...c.pattern].map(x => LG[x]).join('-')})\n` +
-            `${esc(short(c.meaning, 110))}\n`;
+  const blocks = [`🎤 <b>${esc(w)}</b>  ·  ${esc(c.roman)}  ·  <i>${esc(c.english)}</i>\n` +
+    `छन्द: <b>${esc(c.syl)}</b> · ${c.count} अक्षर · ${esc(c.pattern)} (${[...c.pattern].map(x => LG[x]).join('-')})\n` +
+    `📖 ${esc(c.meaning)}`];
   for (const kind of Object.keys(groups)) {
     const rs = c.rhymes.filter(r => r.type === kind);
     if (!rs.length) continue;
-    out += `\n${groups[kind]}\n` + rs.map(r => `• <b>${esc(r.word)}</b>  ${esc(chh(r.syl, r.pattern))}: ${esc(short(r.meaning, 45))}`).join('\n') + '\n';
+    blocks.push(groups[kind]);
+    for (const r of rs) blocks.push(`• <b>${esc(r.word)}</b>  ${esc(chh(r.syl, r.pattern))}\n   ${esc(r.meaning)}`);
   }
   const en = c.rhymes.filter(r => r.type === 'english').map(r => r.word);
-  if (en.length) out += `\n🇬🇧 <b>Nepali–English</b>\n${esc(en.join(', '))}\n`;
-  out += `\n<i>। = लघु (short), ऽ = गुरु (long)</i>`;
-  return out.slice(0, 4000);
+  if (en.length) blocks.push(`🇬🇧 <b>Nepali–English</b>\n${esc(en.join(', '))}`);
+  blocks.push(`<i>। = लघु (short), ऽ = गुरु (long)</i>`);
+  const msgs = []; let cur = '';
+  for (const b of blocks) {
+    const sep = b.startsWith('•') ? '\n' : '\n\n';
+    if (cur && (cur + sep + b).length > 3900) { msgs.push(cur); cur = b; continue; }
+    cur = cur ? cur + sep + b : b;
+  }
+  if (cur) msgs.push(cur);
+  return msgs;
 }
 
-async function handleUpdate(env, update) {
+const sendCard = async (env, chatId, w) => {
+  for (const t of card(w)) await tg(env, 'sendMessage', { chat_id: chatId, parse_mode: 'HTML', text: t });
+};
+
+// ⭐ picker: one button per rhyme; tapping toggles it into today's collection entry.
+function starKeyboard(w, picks) {
+  const c = bank[w], wi = WORDS.indexOf(w);
+  const btns = c.rhymes.map((r, i) => ({ text: (picks.includes(r.word) ? '⭐ ' : '') + r.word, callback_data: `s:${wi}:${i}` }));
+  const rows = [];
+  for (let i = 0; i < btns.length; i += 3) rows.push(btns.slice(i, i + 3));
+  return { inline_keyboard: rows };
+}
+
+function entryFor(state, w) {
+  // the most recent pick of this word holds its starred rhymes
+  for (let i = state.history.length - 1; i >= 0; i--) if (state.history[i].word === w) return state.history[i];
+  return null;
+}
+
+function collectionText(state) {
+  if (!state.history.length) return ['Your collection is empty. Pick a word first.'];
+  const blocks = state.history.map(h => {
+    const c = bank[h.word];
+    const picks = (h.picks || []).length ? (h.picks || []).join(', ') : '(no ⭐ yet)';
+    return `<b>${esc(h.date)}</b> · <b>${esc(h.word)}</b> ${esc(c ? c.syl + ' ' + c.pattern : '')}\n⭐ ${esc(picks)}`;
+  });
+  const msgs = []; let cur = '📚 <b>Your collection</b>\n';
+  for (const b of blocks) {
+    if ((cur + '\n\n' + b).length > 3800) { msgs.push(cur); cur = ''; }
+    cur += (cur ? '\n\n' : '') + b;
+  }
+  msgs.push(cur);
+  return msgs;
+}
+
+function collectionPage(state) {
+  const rows = state.history.slice().reverse().map(h => {
+    const c = bank[h.word] || {};
+    const picks = (h.picks || []).map(p => {
+      const r = (c.rhymes || []).find(x => x.word === p) || {};
+      return `<li><b>${esc(p)}</b> ${esc(r.syl || '')} <span class="p">${esc(r.pattern || '')}</span> <span class="m">${esc(r.meaning || "")}</span></li>`;
+    }).join('');
+    return `<section><h2>${esc(h.word)} <small>${esc(c.syl || '')} · ${esc(c.pattern || '')} · ${esc(c.english || '')}</small></h2>
+      <div class="d">${esc(h.date)}</div>${picks ? `<ul>${picks}</ul>` : '<p class="m">No ⭐ rhymes picked.</p>'}</section>`;
+  }).join('');
+  return `<!DOCTYPE html><html lang="ne"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>मेरो शब्द सङ्ग्रह</title><style>
+body{font:16px/1.5 system-ui,sans-serif;max-width:720px;margin:0 auto;padding:16px;background:#faf8f5;color:#222}
+h1{font-size:22px}section{background:#fff;border:1px solid #e6e1da;border-radius:10px;padding:12px 16px;margin:12px 0}
+h2{margin:0;font-size:20px}small{font-weight:400;color:#666;font-size:14px}.d{color:#888;font-size:13px}
+ul{padding-left:18px;margin:8px 0 0}.p{color:#a05a00}.m{color:#666;font-size:14px}
+</style></head><body><h1>📚 मेरो शब्द सङ्ग्रह · ${state.history.length} words</h1>${rows || '<p>Nothing yet.</p>'}</body></html>`;
+}
+
+async function handleUpdate(env, update, origin = "") {
   const state = await getState(env);
   if (update.message) {
     const chatId = update.message.chat.id;
@@ -87,13 +150,16 @@ async function handleUpdate(env, update) {
       await sendChoices(env, state, '👋 Hi! Every day at 12:05 you get 5 words. Here are your first ones:');
     } else if (text.startsWith('/more') || text.startsWith('/today')) {
       await sendChoices(env, state, '🎲 Here are 5 words:');
-    } else if (text.startsWith('/history')) {
-      const h = state.history.slice(-15).map(x => `${x.date}: ${x.word}`).join('\n') || 'No words yet.';
-      await tg(env, 'sendMessage', { chat_id: chatId, text: h });
+    } else if (text.startsWith('/history') || text.startsWith('/collection')) {
+      for (const t of collectionText(state)) await tg(env, 'sendMessage', { chat_id: chatId, parse_mode: 'HTML', text: t });
+    } else if (text.startsWith('/web')) {
+      await tg(env, 'sendMessage', { chat_id: chatId, text: `Your collection page (keep this link private):\n${origin}/collection?key=${env.WEBHOOK_SECRET}` });
     } else if (bank[text]) {
-      await tg(env, 'sendMessage', { chat_id: chatId, parse_mode: 'HTML', text: card(text) });
+      await sendCard(env, chatId, text);
+      const e = entryFor(state, text);
+      if (e) await tg(env, 'sendMessage', { chat_id: chatId, text: '⭐ Tap the rhymes you like:', reply_markup: starKeyboard(text, e.picks || []) });
     } else {
-      await tg(env, 'sendMessage', { chat_id: chatId, text: 'Commands: /today (5 words now), /more (5 different words), /history (past words).' });
+      await tg(env, 'sendMessage', { chat_id: chatId, text: 'Commands: /today (5 words now), /more (5 different words), /collection (your words and ⭐ rhymes), /web (link to your collection page).' });
     }
     await putState(env, state);
     return;
@@ -107,9 +173,20 @@ async function handleUpdate(env, update) {
       const w = WORDS[Number(q.data.slice(5))];
       if (w) {
         if (!state.used.includes(w)) state.used.push(w);
-        state.history.push({ date: new Date().toLocaleDateString('en-CA', { timeZone: TZ }), word: w });
+        if (!entryFor(state, w)) state.history.push({ date: new Date().toLocaleDateString('en-CA', { timeZone: TZ }), word: w, picks: [] });
         await tg(env, 'editMessageReplyMarkup', { chat_id: state.chatId, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } });
-        await tg(env, 'sendMessage', { chat_id: state.chatId, parse_mode: 'HTML', text: card(w) });
+        await sendCard(env, state.chatId, w);
+        await tg(env, 'sendMessage', { chat_id: state.chatId, text: '⭐ Tap the rhymes you would actually use. They are saved to your collection (/collection).', reply_markup: starKeyboard(w, []) });
+      }
+    } else if (q.data.startsWith('s:')) {
+      const [, wi, ri] = q.data.split(':').map(Number);
+      const w = WORDS[wi], r = w && bank[w].rhymes[ri];
+      const e = w && entryFor(state, w);
+      if (r && e) {
+        e.picks = e.picks || [];
+        const k = e.picks.indexOf(r.word);
+        if (k >= 0) e.picks.splice(k, 1); else e.picks.push(r.word);
+        await tg(env, 'editMessageReplyMarkup', { chat_id: state.chatId, message_id: q.message.message_id, reply_markup: starKeyboard(w, e.picks) });
       }
     }
     await putState(env, state);
@@ -121,7 +198,7 @@ export default {
     const url = new URL(request.url);
     if (request.method === 'POST' && url.pathname === '/telegram') {
       if (request.headers.get('X-Telegram-Bot-Api-Secret-Token') !== env.WEBHOOK_SECRET) return new Response('no', { status: 403 });
-      await handleUpdate(env, await request.json());
+      await handleUpdate(env, await request.json(), url.origin);
       return new Response('ok');
     }
     // One-time setup: open /setup?key=WEBHOOK_SECRET in a browser to connect Telegram to this Worker.
@@ -130,6 +207,11 @@ export default {
       if (!me.ok) return Response.json({ ok: false, problem: 'Telegram rejected TELEGRAM_TOKEN. Copy the full token from @BotFather (looks like 123456789:ABC...) into the GitHub secret and run Deploy bot again.', token_shape: token(env).replace(/[A-Za-z0-9_-]/g, 'x') });
       const r = await tg(env, 'setWebhook', { url: `${url.origin}/telegram`, secret_token: env.WEBHOOK_SECRET, allowed_updates: ['message', 'callback_query'] });
       return Response.json({ bot: '@' + me.result.username, ...r });
+    }
+    if (url.pathname.startsWith('/collection') && url.searchParams.get('key') === env.WEBHOOK_SECRET) {
+      const state = await getState(env);
+      if (url.pathname === '/collection.json') return Response.json(state.history);
+      return new Response(collectionPage(state), { headers: { 'content-type': 'text/html; charset=utf-8' } });
     }
     return new Response(`Nepali rhyme bot: ${WORDS.length} words in the bank.`);
   },

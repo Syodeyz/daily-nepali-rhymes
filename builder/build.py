@@ -8,7 +8,7 @@ from english import load_cmu, english_rhymes
 def clean(s):
     s = re.sub(r'<span class="example">.*?</span>', '', s)
     s = re.sub(r'<[^>]+>', '', s)
-    return s.strip(' ;।').split('।')[0][:90]
+    return s.strip(' ;।').split('।')[0][:220]
 
 class Dict:
     def __init__(self, dump, freq, cmu, enfreq):

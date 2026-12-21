@@ -8,7 +8,8 @@ A private Telegram bot for rap and poetry practice. Every day at **12:05 (Berlin
 - 🎵 **Vowel rhymes**: same vowel pattern
 - 🇬🇧 **Nepali–English**: English words that sound alike (कोपिलो → pillow, willow)
 
-Each rhyme shows its meaning and where the stress falls (capital letters = stressed syllable).
+Each word and rhyme shows its full dictionary meaning and its chhanda breakdown (अ-बो-ला · ।ऽऽ).
+After you pick a word, tap ⭐ on the rhymes you'd actually use. Your picks and starred rhymes are saved for good in Cloudflare KV.
 
 ## How it works
 
@@ -30,7 +31,8 @@ Everything is pre-computed, so no AI or paid API runs at bot time.
 
 - `/today`: 5 words right now
 - `/more`: 5 different words
-- `/history`: your recent picks
+- `/collection`: every word you've picked, by date, with the rhymes you starred
+- `/web`: a private link to the same collection as a web page (`/collection.json` gives the raw data)
 - Send any word from the pool, such as `सपना`, to see its rhyme card again.
 
 ## One-time setup
