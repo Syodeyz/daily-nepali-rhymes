@@ -2,10 +2,10 @@ name = "nepali-rhyme-bot"
 main = "src/index.js"
 compatibility_date = "2026-11-01"
 
-# Daily words at 12:05 Berlin (10:05/11:05 UTC) and the weekly digest on Sunday at 10:00 Berlin
-# (08:00/09:00 UTC). Each has a summer and a winter trigger; the code skips the wrong one.
+# One hourly trigger (the free plan allows only 5 per account). The code acts only at
+# 12:05 Berlin (daily words) and Sunday 10:05 Berlin (weekly digest), in summer and winter time.
 [triggers]
-crons = ["5 10 * * *", "5 11 * * *", "0 8 * * SUN", "0 9 * * SUN"]
+crons = ["5 * * * *"]
 
 [[kv_namespaces]]
 binding = "STATE"

@@ -6,7 +6,7 @@ import bank from '../../data/bank.json' with { type: 'json' };
 const WORDS = Object.keys(bank);
 const TZ = 'Europe/Berlin';
 const SEND_HOUR = 12;
-const DIGEST_HOUR = 10; // Sunday weekly digest, Berlin time
+const DIGEST_HOUR = 10; // Sunday weekly digest at 10:05, Berlin time
 
 // Tolerate a token pasted with spaces, quotes or a leading "bot".
 const token = env => String(env.TELEGRAM_TOKEN || '').trim().replace(/^["']|["']$/g, '').replace(/^bot/i, '');
@@ -265,7 +265,7 @@ export default {
     return new Response(`Nepali rhyme bot: ${WORDS.length} words in the bank.`);
   },
   async scheduled(event, env) {
-    // Each job has two UTC triggers (summer and winter time); only the one at the right Berlin hour acts.
+    // Runs every hour at :05 UTC; acts only at the right Berlin hour, so summer/winter time just works.
     const t = event.scheduledTime;
     const hour = Number(new Date(t).toLocaleString('en-GB', { timeZone: TZ, hour: '2-digit', hour12: false }));
     const weekday = new Date(t).toLocaleDateString('en-GB', { timeZone: TZ, weekday: 'short' });
