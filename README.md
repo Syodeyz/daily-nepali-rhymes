@@ -32,6 +32,7 @@ Everything is pre-computed, so no AI or paid API runs at bot time.
 - `/today`: 5 words right now
 - `/more`: 5 different words
 - `/collection`: every word you've picked, by date, with the rhymes you starred
+- `/week`: this week's digest on demand (it also arrives automatically every **Sunday at 10:00 Berlin time**)
 - `/web`: a private link to the same collection as a web page (`/collection.json` gives the raw data)
 - Send any word from the pool, such as `सपना`, to see its rhyme card again.
 

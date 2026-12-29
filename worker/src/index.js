@@ -6,6 +6,7 @@ import bank from '../../data/bank.json' with { type: 'json' };
 const WORDS = Object.keys(bank);
 const TZ = 'Europe/Berlin';
 const SEND_HOUR = 12;
+const DIGEST_HOUR = 10; // Sunday weekly digest, Berlin time
 
 // Tolerate a token pasted with spaces, quotes or a leading "bot".
 const token = env => String(env.TELEGRAM_TOKEN || '').trim().replace(/^["']|["']$/g, '').replace(/^bot/i, '');
@@ -138,6 +139,52 @@ ul{padding-left:18px;margin:8px 0 0}.p{color:#a05a00}.m{color:#666;font-size:14p
 </style></head><body><h1>📚 मेरो शब्द सङ्ग्रह · ${state.history.length} words</h1>${rows || '<p>Nothing yet.</p>'}</body></html>`;
 }
 
+// ── Weekly digest ──────────────────────────────────────────────
+const berlinDate = t => new Date(t).toLocaleDateString('en-CA', { timeZone: TZ });            // 2026-12-28
+const niceDate = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+
+function weekEntries(state, now) {
+  const today = berlinDate(now);
+  const from = berlinDate(now - 6 * 864e5);
+  return { from, today, entries: state.history.filter(h => h.date >= from && h.date <= today) };
+}
+
+function digest(state, now) {
+  const { from, today, entries } = weekEntries(state, now);
+  const head = `📅 <b>Your rhyme week</b>  ·  ${niceDate(from)} – ${niceDate(today)}\n━━━━━━━━━━━━━━━━━━`;
+  if (!entries.length) return [`${head}\n\nNo words picked this week. Send /today to pick one now.`];
+  let stars = 0;
+  const blocks = entries.map((h, i) => {
+    const c = bank[h.word];
+    if (!c) return `<b>${i + 1}. ${esc(h.word)}</b>`;
+    const picks = (h.picks || []).map(p => c.rhymes.find(r => r.word === p)).filter(Boolean);
+    stars += picks.length;
+    let b = `<b>${i + 1}. ${esc(h.word)}</b>  ·  <i>${esc(c.english)}</i>\n` +
+            `     ${niceDate(h.date)}  ·  छन्द <b>${esc(c.syl)}</b>  ${esc(c.pattern)}  (${c.count} अक्षर)\n`;
+    if (picks.length) {
+      b += picks.map(r => r.type === 'english'
+        ? `     ⭐ ${esc(r.word)}  <i>(English)</i>`
+        : `     ⭐ <b>${esc(r.word)}</b>  ${esc(r.syl)}  ${esc(r.pattern)}`).join('\n');
+    } else {
+      const top = c.rhymes.filter(r => r.type === 'perfect').slice(0, 3);
+      b += `     <i>No ⭐ yet. Best matches:</i>\n` + top.map(r => `     ▫️ ${esc(r.word)}  ${esc(r.syl)}  ${esc(r.pattern)}`).join('\n');
+    }
+    return b;
+  });
+  const foot = `━━━━━━━━━━━━━━━━━━\n🧾 ${entries.length} word${entries.length > 1 ? 's' : ''} · ${stars} ⭐ rhyme${stars === 1 ? '' : 's'} this week\n` +
+               `<i>। = लघु · ऽ = गुरु · type a word to edit its ⭐ · /collection for everything</i>`;
+  const msgs = []; let cur = head;
+  for (const b of [...blocks, foot]) {
+    if ((cur + '\n\n' + b).length > 3900) { msgs.push(cur); cur = b; } else cur += '\n\n' + b;
+  }
+  msgs.push(cur);
+  return msgs;
+}
+
+const sendDigest = async (env, state, now) => {
+  for (const t of digest(state, now)) await tg(env, 'sendMessage', { chat_id: state.chatId, parse_mode: 'HTML', text: t });
+};
+
 async function handleUpdate(env, update, origin = "") {
   const state = await getState(env);
   if (update.message) {
@@ -152,6 +199,8 @@ async function handleUpdate(env, update, origin = "") {
       await sendChoices(env, state, '🎲 Here are 5 words:');
     } else if (text.startsWith('/history') || text.startsWith('/collection')) {
       for (const t of collectionText(state)) await tg(env, 'sendMessage', { chat_id: chatId, parse_mode: 'HTML', text: t });
+    } else if (text.startsWith('/week')) {
+      await sendDigest(env, state, Date.now());
     } else if (text.startsWith('/web')) {
       await tg(env, 'sendMessage', { chat_id: chatId, text: `Your collection page (keep this link private):\n${origin}/collection?key=${env.WEBHOOK_SECRET}` });
     } else if (bank[text]) {
@@ -159,7 +208,7 @@ async function handleUpdate(env, update, origin = "") {
       const e = entryFor(state, text);
       if (e) await tg(env, 'sendMessage', { chat_id: chatId, text: '⭐ Tap the rhymes you like:', reply_markup: starKeyboard(text, e.picks || []) });
     } else {
-      await tg(env, 'sendMessage', { chat_id: chatId, text: 'Commands: /today (5 words now), /more (5 different words), /collection (your words and ⭐ rhymes), /web (link to your collection page).' });
+      await tg(env, 'sendMessage', { chat_id: chatId, text: 'Commands: /today (5 words now), /more (5 different words), /collection (your words and ⭐ rhymes), /week (this week’s digest), /web (link to your collection page).' });
     }
     await putState(env, state);
     return;
@@ -216,12 +265,17 @@ export default {
     return new Response(`Nepali rhyme bot: ${WORDS.length} words in the bank.`);
   },
   async scheduled(event, env) {
-    // Two UTC triggers cover summer and winter time; only the one at 12:xx Berlin sends.
-    const hour = Number(new Date(event.scheduledTime).toLocaleString('en-GB', { timeZone: TZ, hour: '2-digit', hour12: false }));
-    if (hour !== SEND_HOUR) return;
+    // Each job has two UTC triggers (summer and winter time); only the one at the right Berlin hour acts.
+    const t = event.scheduledTime;
+    const hour = Number(new Date(t).toLocaleString('en-GB', { timeZone: TZ, hour: '2-digit', hour12: false }));
+    const weekday = new Date(t).toLocaleDateString('en-GB', { timeZone: TZ, weekday: 'short' });
     const state = await getState(env);
     if (!state.chatId) return;
-    await sendChoices(env, state, '☀️ Word of the day: pick one');
-    await putState(env, state);
+    if (hour === SEND_HOUR) {
+      await sendChoices(env, state, '☀️ Word of the day: pick one');
+      await putState(env, state);
+    } else if (hour === DIGEST_HOUR && weekday === 'Sun') {
+      await sendDigest(env, state, t);
+    }
   },
 };
