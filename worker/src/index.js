@@ -143,14 +143,20 @@ ul{padding-left:18px;margin:8px 0 0}.p{color:#a05a00}.m{color:#666;font-size:14p
 const berlinDate = t => new Date(t).toLocaleDateString('en-CA', { timeZone: TZ });            // 2026-12-28
 const niceDate = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 
-function weekEntries(state, now) {
-  const today = berlinDate(now);
-  const from = berlinDate(now - 6 * 864e5);
+// Weeks run Sunday to Saturday, so every pick lands in exactly one digest:
+// the Sunday 10:05 digest covers the previous Sunday through yesterday (Saturday),
+// and a word picked on Sunday counts toward the next one.
+// /week on demand shows the week in progress: the latest Sunday through today.
+function weekEntries(state, now, scheduled) {
+  const dow = new Date(berlinDate(now) + 'T12:00:00Z').getUTCDay(); // 0 = Sunday
+  const back = scheduled ? 7 : dow;
+  const from = berlinDate(now - back * 864e5);
+  const today = berlinDate(scheduled ? now - 864e5 : now);
   return { from, today, entries: state.history.filter(h => h.date >= from && h.date <= today) };
 }
 
-function digest(state, now) {
-  const { from, today, entries } = weekEntries(state, now);
+function digest(state, now, scheduled = false) {
+  const { from, today, entries } = weekEntries(state, now, scheduled);
   const head = `📅 <b>Your rhyme week</b>  ·  ${niceDate(from)} – ${niceDate(today)}\n━━━━━━━━━━━━━━━━━━`;
   if (!entries.length) return [`${head}\n\nNo words picked this week. Send /today to pick one now.`];
   let stars = 0;
@@ -181,8 +187,8 @@ function digest(state, now) {
   return msgs;
 }
 
-const sendDigest = async (env, state, now) => {
-  for (const t of digest(state, now)) await tg(env, 'sendMessage', { chat_id: state.chatId, parse_mode: 'HTML', text: t });
+const sendDigest = async (env, state, now, scheduled = false) => {
+  for (const t of digest(state, now, scheduled)) await tg(env, 'sendMessage', { chat_id: state.chatId, parse_mode: 'HTML', text: t });
 };
 
 async function handleUpdate(env, update, origin = "") {
@@ -275,7 +281,7 @@ export default {
       await sendChoices(env, state, '☀️ Word of the day: pick one');
       await putState(env, state);
     } else if (hour === DIGEST_HOUR && weekday === 'Sun') {
-      await sendDigest(env, state, t);
+      await sendDigest(env, state, t, true);
     }
   },
 };
